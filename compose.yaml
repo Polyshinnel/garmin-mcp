@@ -2,7 +2,16 @@ services:
   garmin:
     build: .
     platform: linux/amd64
-    command: ["--http", "--host", "0.0.0.0"]
+    command:
+      - "--http"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8491"
+      - "--allowed-host"
+      - "garmin.kontur-mil.ru"
+    expose:
+      - "8491"
     environment:
       GARMIN_PERSONAL_API_KEY_FILE: /run/secrets/garmin_api_key
       MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
