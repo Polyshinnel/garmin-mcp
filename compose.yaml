@@ -13,11 +13,9 @@ services:
     expose:
       - "8491"
     environment:
-      GARMIN_PERSONAL_API_KEY_FILE: /run/secrets/garmin_api_key
-      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
-      TZ: ${TZ:-UTC}
-    secrets:
-      - garmin_api_key
+      GARMIN_PERSONAL_API_KEY: ${GARMIN_PERSONAL_API_KEY:?Required}
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:?Required}
+      TZ: ${TZ:-Europe/Moscow}
     # No published port; an HTTPS reverse proxy is required for remote access.
     read_only: true
     cap_drop: [ALL]
@@ -30,7 +28,3 @@ services:
       - /home/garmin/.config/garmin:uid=1000,gid=1000,mode=0700
       - /tmp:uid=1000,gid=1000,mode=0700
     restart: unless-stopped
-
-secrets:
-  garmin_api_key:
-    file: ${GARMIN_API_KEY_FILE:-./garmin_api_key.secret}

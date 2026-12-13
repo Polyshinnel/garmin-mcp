@@ -57,6 +57,12 @@ def test_call_uses_cached_token(authenticator):
     assert authenticator.requests == [("the-key", False)]
 
 
+def test_environment_key_is_not_saved(authenticator, isolated_home):
+    garmin_client.call(lambda c: None)
+    assert authenticator.requests == [("the-key", False)]
+    assert not (isolated_home / ".config/garmin/connect-personal-api-key").exists()
+
+
 def test_explicit_key_overrides_discovery(authenticator):
     garmin_client.call(lambda c: None, api_key="pasted")
     assert authenticator.requests == [("pasted", False)]

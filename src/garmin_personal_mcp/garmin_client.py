@@ -108,19 +108,6 @@ def call[T](
     """Bearer tokens can be revoked before their exp claim, so a 401 gets one
     retry with a freshly exchanged token."""
     check_config()
-    key_path = os.environ.get("GARMIN_PERSONAL_API_KEY_FILE")
-    if api_key is None and key_path:
-        path = Path(key_path)
-        info = path.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
-            raise ApiKeyError(
-                "Garmin secret file must be a private, owner-controlled regular file."
-            )
-        api_key = path.read_text(encoding="utf-8").strip()
     with PersonalApiAuthenticator(session=GarminSession()) as authenticator:
         try:
             return run(op, bearer_token(authenticator, api_key, force_refresh=False))
