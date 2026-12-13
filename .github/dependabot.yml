@@ -6,7 +6,7 @@ updates:
       interval: monthly
     labels: ["dependencies"]
 
-  # Reads pyproject.toml; uv.lock is intentionally not committed.
+  # Keep the locked dependency graph updated.
   - package-ecosystem: pip
     directory: /
     schedule:

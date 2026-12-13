@@ -46,7 +46,8 @@ classifiers = [
 dependencies = [
     "mcp>=2.3,<3",
     "garmin-connect-personal-api-python>=1,<2",
-    "platformdirs>=4",
+    "requests>=2.34,<3",
+    "uvicorn>=0.56,<1",
 ]
 
 [project.urls]

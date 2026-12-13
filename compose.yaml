@@ -1,16 +1,27 @@
 services:
   garmin:
     build: .
+    platform: linux/amd64
     command: ["--http", "--host", "0.0.0.0"]
     environment:
-      - GARMIN_PERSONAL_API_KEY
-      - TZ
-    ports:
-      - "127.0.0.1:8491:8491"
-    volumes:
-      - garmin-config:/home/garmin/.config/garmin
-      - ./downloads:/home/garmin/Downloads/garmin
+      GARMIN_PERSONAL_API_KEY_FILE: /run/secrets/garmin_api_key
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-}
+      TZ: ${TZ:-UTC}
+    secrets:
+      - garmin_api_key
+    # No published port; an HTTPS reverse proxy is required for remote access.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 100
+    tmpfs:
+      - /home/garmin/.config/garmin:uid=1000,gid=1000,mode=0700
+      - /tmp:uid=1000,gid=1000,mode=0700
     restart: unless-stopped
 
-volumes:
-  garmin-config:
+secrets:
+  garmin_api_key:
+    file: ${GARMIN_API_KEY_FILE:-./garmin_api_key.secret}

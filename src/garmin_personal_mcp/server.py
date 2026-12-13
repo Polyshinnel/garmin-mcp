@@ -11,7 +11,6 @@ from mcp.types import ToolAnnotations
 from . import (
     __version__,
     activities,
-    config,
     daily_summary,
     day,
     garmin_client,
@@ -21,7 +20,6 @@ from . import (
     sleep,
     weight,
     wellness,
-    womens_health,
 )
 
 mcp = MCPServer(
@@ -32,12 +30,6 @@ mcp = MCPServer(
 )
 
 READS_GARMIN = ToolAnnotations(read_only_hint=True, open_world_hint=True)
-SAVES_LOCAL_FILE = ToolAnnotations(
-    read_only_hint=False,
-    destructive_hint=False,
-    idempotent_hint=True,
-    open_world_hint=True,
-)
 
 DEFAULT_SPAN_DAYS = 7
 TOO_MANY_REQUESTS = 429
@@ -46,6 +38,48 @@ NO_DATA = {
     "no_data": "Garmin returned nothing for this request: nothing was recorded "
     "for that date yet, or your device doesn't measure it."
 }
+
+# Only these known metric and structural keys may leave the server. New Garmin
+# fields are dropped until reviewed, including coordinates and route geometry.
+SAFE_FIELDS = frozenset(
+    """
+date calendarDate startDate endDate startTimeLocal startTimeGMT startTimestampLocal
+endTimestampLocal timestamp value values unit source data results summary sleep hrv
+body_battery stress activities movement heartRate steps distanceMeters restingValue
+minValue maxValue totalSteps totalDistance totalCalories activeKilocalories
+bmrKilocalories activeCalories burnedCalories calories consumedCalories
+sleepTimeSeconds deepSleepSeconds lightSleepSeconds remSleepSeconds awakeSleepSeconds
+sleepStartTimestampGMT sleepEndTimestampGMT sleepStartTimestampLocal
+sleepEndTimestampLocal sleepScores overall value qualifierKey dailySleepDTO
+averageStressLevel maxStressLevel stressLevel bodyBatteryChargedValue
+bodyBatteryDrainedValue charged drained restingHeartRate maxHeartRate minHeartRate
+lastSevenDaysAvgRestingHeartRate heartRateValues heartRateValueDescriptors key index
+averageHeartRate maxHeartRate minHeartRate activityId activityType typeKey parentTypeId
+startTimeLocal duration elapsedDuration movingDuration distance averageSpeed maxSpeed
+averagePower maxPower averageRunningCadenceInStepsPerMinute elevationGain elevationLoss
+aerobicTrainingEffect anaerobicTrainingEffect trainingEffectLabel averageHR maxHR
+hrvSummary lastNightAvg weeklyAvg baseline balanced lowUpper upper fullHistoryScan
+weight bmi bodyFat bodyWater muscleMass boneMass measurements weightList
+hydration hydrationValueInML sweatLossInML waterIntake nutrition protein carbs fat
+foodName foodItems totalCarbohydrates totalProtein totalFat totalCalories
+vo2MaxPrecise vo2MaxValue fitnessAge chronologicalAge averageSpO2 lowestSpO2
+avgSpo2 lowestSpo2 averageRespirationValue lowestRespirationValue
+bodyBatteryValuesArray bodyBatteryValueDescriptorDTOList bodyBatteryValueDescriptorIndex
+bodyBatteryValueDescriptorKey bodyBatteryActivityEvent eventType eventStartTimeGmt
+bodyBatteryImpact stressValuesArray heartRateZones zones zoneNumber zoneLowBoundary
+zoneHighBoundary hrValue percentage maxPercent minPercent error no_data
+""".split()
+)
+
+
+def safe_metrics(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: safe_metrics(v) for k, v in value.items() if k in SAFE_FIELDS}
+    if isinstance(value, list):
+        return [safe_metrics(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return None
 
 
 class UserInputError(ValueError, ToolError):
@@ -58,7 +92,7 @@ def parse_day(value: str | None) -> datetime.date:
     try:
         return datetime.date.fromisoformat(value)
     except ValueError:
-        raise UserInputError(f"dates must be YYYY-MM-DD, got {value!r}") from None
+        raise UserInputError("dates must be YYYY-MM-DD") from None
 
 
 def parse_range(
@@ -83,10 +117,10 @@ def parse_range(
 def garmin_error_message(exc: GarminPersonalApiError) -> str:
     status = getattr(exc, "status_code", None)
     if status == TOO_MANY_REQUESTS:
-        return f"{exc}. Garmin is rate limiting requests; wait a minute and retry."
+        return "Garmin is rate limiting requests; wait a minute and retry."
     if status is not None and status >= FIRST_SERVER_ERROR:
-        return f"{exc}. Garmin's servers had a problem; try again later."
-    return str(exc)
+        return "Garmin's servers had a problem; try again later."
+    return "Garmin request failed."
 
 
 async def fetch(op: Callable[[Any], Any]) -> dict:
@@ -94,21 +128,25 @@ async def fetch(op: Callable[[Any], Any]) -> dict:
     empty list would reach the model as nothing at all."""
     try:
         result = await asyncio.to_thread(garmin_client.call, op)
-    except garmin_client.ApiKeyError as exc:
-        raise ToolError(str(exc)) from exc
+    except garmin_client.ApiKeyError:
+        raise ToolError("Garmin authentication failed. Check your API key.") from None
     except GarminPersonalApiError as exc:
-        raise ToolError(garmin_error_message(exc)) from exc
+        raise ToolError(garmin_error_message(exc)) from None
     # A local file error (saving a download) names the file; requests'
     # connection errors and timeouts subclass OSError without one.
     except OSError as exc:
         if exc.filename is not None:
-            raise ToolError(f"Couldn't save {exc.filename}: {exc.strerror}") from exc
+            raise ToolError("A local operation failed.") from None
         raise ToolError(
             f"Couldn't reach Garmin ({type(exc).__name__}). "
             f"{garmin_client.UNREACHABLE_HINT}"
-        ) from exc
+        ) from None
+    except Exception:
+        # SDK and upstream exceptions may contain credentials or health data.
+        raise ToolError("Garmin request failed.") from None
     if result is None:
         return NO_DATA
+    result = safe_metrics(result)
     if isinstance(result, list):
         return {"results": result}
     return result
@@ -392,10 +430,6 @@ async def garmin_search_activities(
     min_elevation: int | None = None,
     max_elevation: int | None = None,
     min_avg_power: int | None = None,
-    north: float | None = None,
-    south: float | None = None,
-    east: float | None = None,
-    west: float | None = None,
     min_max_depth: int | None = None,
     max_max_depth: int | None = None,
     deco_dive: bool | None = None,
@@ -427,8 +461,6 @@ async def garmin_search_activities(
     min_/max_distance (meters), min_/max_duration (timer seconds),
     min_/max_elapsed_duration (seconds including pauses), min_/max_elevation
     (gain, meters), min_avg_power (watts).
-    north, south, east, west: a bounding box in decimal degrees around the
-    start location; give all four or none.
     Dives: min_/max_max_depth (centimeters), deco_dive, min_/max_bottom_time
     (seconds).
     required_fields: activity fields that must be present, e.g. avgPower.
@@ -437,10 +469,6 @@ async def garmin_search_activities(
     first, last = None, None
     if start is not None or end is not None:
         first, last = parse_range(start, end)
-    try:
-        start_area = activities.bounding_box(north, south, east, west)
-    except activities.ActivitySearchError as exc:
-        raise UserInputError(str(exc)) from exc
     filters = activities.ActivitySearch(
         start=first,
         end=last,
@@ -462,7 +490,6 @@ async def garmin_search_activities(
         min_elevation=min_elevation,
         max_elevation=max_elevation,
         min_avg_power=min_avg_power,
-        start_area=start_area,
         min_max_depth=min_max_depth,
         max_max_depth=max_max_depth,
         deco_dive=deco_dive,
@@ -501,28 +528,6 @@ async def garmin_get_activity_workouts(activity_id: int) -> dict:
     activity_id: activityId from garmin_search_activities or garmin_get_day.
     """
     return await fetch(lambda c: activities.get_activity_workouts(c, activity_id))
-
-
-@mcp.tool(title="Download activity file", annotations=SAVES_LOCAL_FILE)
-async def garmin_download_activity(
-    activity_id: int, directory: str | None = None
-) -> dict:
-    """Download an activity's original file (a ZIP, usually holding a .fit)
-    and save it on the machine running this server as
-    activity-<activity_id>.zip, replacing any earlier download. Returns the
-    saved path, size, and the files inside.
-
-    activity_id: activityId from garmin_search_activities.
-    directory: a subfolder of the download folder to save in, e.g. "races"
-    (default: the download folder itself). The download folder is
-    GARMIN_MCP_DOWNLOAD_DIR, else a garmin folder in the Downloads directory;
-    paths that lead outside it are rejected.
-    """
-    try:
-        target = config.download_target(directory)
-    except ValueError as exc:
-        raise UserInputError(str(exc)) from exc
-    return await fetch(lambda c: activities.download_activity(c, activity_id, target))
 
 
 @mcp.tool(title="Get profile settings", annotations=READS_GARMIN)
@@ -575,48 +580,5 @@ async def garmin_get_fitness_age(
     return await fetch(
         lambda c: profile.get_fitness_age(
             c, target, full_history_scan=full_history_scan
-        )
-    )
-
-
-@mcp.tool(title="Get menstrual cycle", annotations=READS_GARMIN)
-async def garmin_get_menstrual_cycle(date: str | None = None) -> dict:
-    """Menstrual cycle summary as of a date: current phase, day in cycle, days
-    until the next phase, period length, fertile window, predicted ovulation
-    and cycle length, and pregnancy details when tracking a pregnancy.
-
-    date: YYYY-MM-DD (default: today).
-    """
-    target = parse_day(date)
-    return await fetch(lambda c: womens_health.get_cycle_summary(c, target))
-
-
-@mcp.tool(title="Get menstrual cycle day", annotations=READS_GARMIN)
-async def garmin_get_menstrual_day(
-    date: str | None = None,
-    today: str | None = None,
-    reduced: bool = False,
-    skip_baby_movement: bool = False,
-    include_analysis: bool = False,
-) -> dict:
-    """One day in detail: logged symptoms, flow, mood, and other entries, that
-    day's cycle summary, and weekly weight goal ranges during pregnancy.
-
-    date: YYYY-MM-DD (default: today).
-    today: the reference date for predictions (default: today).
-    reduced: return a lighter response.
-    skip_baby_movement: leave out kick counts.
-    include_analysis: add Garmin's cycle analysis.
-    """
-    target = parse_day(date)
-    reference = parse_day(today)
-    return await fetch(
-        lambda c: womens_health.get_cycle_day(
-            c,
-            target,
-            today=reference,
-            reduced=reduced,
-            skip_baby_movement=skip_baby_movement,
-            include_analysis=include_analysis,
         )
     )

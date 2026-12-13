@@ -21,7 +21,7 @@ def test_missing_section_does_not_sink_the_rest():
         {"hrv-service": http_error(404), "usersummary/daily": {"totalSteps": 9120}}
     )
     record = day.get_day(client, DAY)
-    assert "404" in record["hrv"]["error"]
+    assert record["hrv"]["error"] == "Garmin request failed."
     assert record["summary"] == {"totalSteps": 9120}
 
 

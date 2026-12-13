@@ -1,9 +1,6 @@
 import datetime
-import io
-import zipfile
 
 import pytest
-from garmin_personal_api import GarminPersonalApiError
 
 from garmin_personal_mcp import activities
 
@@ -104,27 +101,3 @@ def test_activity_detail_and_workout_paths(client):
         "/activity-service/activity/123",
         "/activity-service/activity/123/workouts",
     ]
-
-
-def test_download_saves_zip_and_lists_contents(client, tmp_path):
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("123_ACTIVITY.fit", b"fit-bytes")
-    client.downloads[123] = buffer.getvalue()
-
-    result = activities.download_activity(client, 123, tmp_path / "garmin")
-
-    saved = tmp_path / "garmin" / "activity-123.zip"
-    assert saved.read_bytes() == buffer.getvalue()
-    assert result == {
-        "path": str(saved),
-        "bytes": len(buffer.getvalue()),
-        "files": ["123_ACTIVITY.fit"],
-    }
-
-
-def test_download_that_is_not_a_zip_saves_nothing(client, tmp_path):
-    client.downloads[123] = b"<html>maintenance</html>"
-    with pytest.raises(GarminPersonalApiError, match="wasn't a ZIP"):
-        activities.download_activity(client, 123, tmp_path / "garmin")
-    assert not (tmp_path / "garmin").exists()

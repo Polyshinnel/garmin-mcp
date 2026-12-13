@@ -1,406 +1,48 @@
-<div align="center">
-
-<img src="https://raw.githubusercontent.com/Mason-Levyy/garmin-personal-mcp/main/assets/logo.png" alt="" width="120">
-
 # Garmin Personal MCP
 
-**Ask your AI about your Garmin data, on Garmin's official API.**
+A personal, read-only MCP server for Garmin Connect data used in training, nutrition and recovery analysis. It is not affiliated with Garmin. Data returned to an MCP client may also be sent to that client's model provider; use only providers you trust with health data.
 
-[![Mason-Levyy/garmin-personal-mcp MCP server](https://glama.ai/mcp/servers/Mason-Levyy/garmin-personal-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Mason-Levyy/garmin-personal-mcp)
-[![PyPI](https://img.shields.io/pypi/v/garmin-personal-mcp?color=0a64e6)](https://pypi.org/project/garmin-personal-mcp/)
-[![CI](https://github.com/Mason-Levyy/garmin-personal-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Mason-Levyy/garmin-personal-mcp/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FMason-Levyy%2Fgarmin-personal-mcp%2Fmain%2Fpyproject.toml)](https://github.com/Mason-Levyy/garmin-personal-mcp/blob/main/pyproject.toml)
-[![GitHub stars](https://img.shields.io/github/stars/Mason-Levyy/garmin-personal-mcp?style=flat&logo=github)](https://github.com/Mason-Levyy/garmin-personal-mcp/stargazers)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Mason-Levyy/garmin-personal-mcp/blob/main/LICENSE)
+This checkout is a personal fork. The legacy plugin and registry metadata point to upstream published artifacts, which do not contain these changes; do not use them to install this fork.
 
-[![Install in Cursor](https://img.shields.io/badge/Cursor-Install_Server-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=garmin&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJnYXJtaW4tcGVyc29uYWwtbWNwIl19)
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522garmin%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522garmin-personal-mcp%2522%255D%257D)
-[![Install in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-Install_Server-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522garmin%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522garmin-personal-mcp%2522%255D%257D)
+**HTTP requests are authenticated with a secret URL. HTTPS is mandatory for remote access.** Anyone who obtains the URL has full access to the exposed Garmin data. Protect the URL as a password and follow the logging instructions below before exposing the service.
 
-[Quickstart](#quickstart) · [Tools](#tools) · [Authentication](#authentication) · [Changelog](https://github.com/Mason-Levyy/garmin-personal-mcp/blob/main/CHANGELOG.md)
+## Data and privacy
 
-</div>
+The server reads supported Garmin Personal API endpoints for daily activity, sleep, HRV, heart rate, stress, body battery, weight, nutrition, training and fitness. Garmin's [Personal API Swagger](https://developer.garmin.com/gc-developer-program/personal/swagger-docs) documents the available endpoints. Availability of a metric depends on the device, account, recording and Garmin API; this has not been tested with a real account. The server applies an explicit allowlist to returned fields; unknown fields, GPS coordinates and routes are omitted. This conservative policy may omit useful Garmin fields until reviewed. The activity-download tool is not provided. Tool annotations are hints, not an access-control mechanism.
 
-Garmin Personal MCP is a free, open-source MCP server that connects your
-Garmin Connect account to Claude, Cursor, VS Code, or any other MCP client.
-Ask about last night's sleep, HRV trends, Body Battery, stress, training load,
-weight, or a specific run, all from your real Garmin account. It runs on
-Garmin's official Personal API with a revocable key, so it never needs your
-Garmin password, and it's read-only.
+## Local use
 
-Published on PyPI as [`garmin-personal-mcp`](https://pypi.org/project/garmin-personal-mcp/)
-and in the official MCP Registry as `io.github.Mason-Levyy/garmin-personal-mcp`.
+Use Python 3.12 or later and install with `uv sync --locked`. Run `uv run --locked garmin-personal-mcp auth` to save a personal API key securely on the local host, then run `uv run --locked garmin-personal-mcp` for stdio. The Garmin configuration directory and its key and bearer-token files must be owned by the user and inaccessible to group/other users. The key is exchanged for a bearer token, which is cached locally. Both are secrets.
 
-<!-- mcp-name: io.github.Mason-Levyy/garmin-personal-mcp -->
+The Garmin API address is fixed to `https://personal.connectapi.garmin.com`; redirects and environment-configured proxies are disabled. `GARMIN_PERSONAL_API_BASE_URL`, if set, must equal the official address. Never enable verbose HTTP logging or put secrets in command arguments, version control, images or logs.
 
-> **Unofficial project, official API.** This isn't made by Garmin, but it only
-> talks to Garmin's documented
-> [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api)
-> through [Garmin's own Python client](https://github.com/garmin/connect-personal-api-python).
+## HTTP access and Docker / Dokploy
 
-## How is this different from other Garmin MCP servers?
+Generate a unique URL-safe token from at least 256 bits of randomness on a trusted machine:
 
-Most Garmin MCP servers sign in with your Garmin password through the
-unofficial `garminconnect` library, which breaks whenever Garmin changes its
-login. In October 2026 Garmin opened a Personal
-API for individuals. This server uses it:
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
 
-- **No password, no scraping**: a revocable Personal API key you create in
-  Garmin Connect, exchanged for short-lived tokens
-- **The whole Personal API**: every working endpoint in Garmin's reference
-  has a tool, with every documented filter
-- **Any date range**: ranges longer than an endpoint allows (28 days for
-  steps, 31 for sleep, and so on) are split into requests for you
-- **Model-sized responses**: all-day sample arrays are left out unless you ask
-  for them
-- **Read-only**: the Personal API can't change your account, and neither can
-  this server
+Keep the output secret; do not run the command in a session whose terminal output or history is shared or recorded. Set it as `MCP_ACCESS_TOKEN` in the Dokploy application's protected environment configuration. A 43-character minimum and URL-safe alphabet are checked at startup, but length cannot prove randomness. Do not use a memorable password or the illustrative test token. If the variable is missing or invalid the HTTP server fails to start. Local stdio remains available without it.
 
-## Quickstart
+Configure the MCP client with `https://YOUR-DOMAIN/mcp/<MCP_ACCESS_TOKEN>`. Use a valid TLS certificate, and configure the reverse proxy to forward the complete path unchanged. Pass `--allowed-host YOUR-DOMAIN` to the server command so that its Host/Origin checks accept the public hostname. The SDK's unauthenticated `/mcp` path returns 404; the token is checked before every HTTP method, including requests with session IDs. TLS must cover all untrusted network hops; restrict the proxy-to-container connection to a trusted private network. The Compose file publishes no host port. Only the trusted proxy should be attached to a network that can reach the container. `Host` and `Origin` checks are additional protections, not authentication.
 
-1. Save your Personal API key (one-time; see [Authentication](#authentication)):
+To rotate the token, generate a new one and update `MCP_ACCESS_TOKEN` in Dokploy, then recreate the container so its process receives the new environment. Update the client's URL. The old token stops working when the old container is removed; ensure no old instances remain. No image rebuild is needed. A leaked URL must be rotated immediately. The token can be visible to Docker/Dokploy administrators and any process with sufficient access to the container environment.
 
-   ```bash
-   uvx garmin-personal-mcp auth
-   ```
+Provide a separate Garmin API key file outside the repository and point `GARMIN_API_KEY_FILE` at it for Compose. Ensure that the file is a regular file owned by UID 1000 with mode 0600 and readable by the container; check the UID mapping on the host. Docker Compose file-backed secrets are bind mounts, not an encrypted secret store; host and Docker administrators can read them. In Dokploy use its protected secret facility only after verifying that it can mount a readable file without exposing the secret through environment inspection or logs. The token cache is a private tmpfs and disappears on restart. A read-only filesystem, dropped capabilities, no-new-privileges and resource limits are configured in `compose.yaml`. The pinned image digests are for linux/amd64.
 
-2. Add the server to your client. The install buttons at the top do this in
-   one click for Cursor and VS Code.
+### Traefik and other logs
 
-   **Claude Code**
-
-   ```bash
-   claude mcp add garmin -- uvx garmin-personal-mcp
-   ```
-
-   Or install it as a plugin, which asks for your key in place of step 1:
-
-   ```
-   /plugin install garmin-personal-mcp --marketplace Mason-Levyy/garmin-personal-mcp
-   ```
-
-   **Claude Desktop** (`claude_desktop_config.json`), **Cursor**
-   (`~/.cursor/mcp.json`), **Windsurf** (`~/.codeium/windsurf/mcp_config.json`),
-   and **Cline** (`cline_mcp_settings.json`) all take the same entry:
-
-   ```json
-   {
-     "mcpServers": {
-       "garmin": {
-         "command": "uvx",
-         "args": ["garmin-personal-mcp"]
-       }
-     }
-   }
-   ```
-
-   <details>
-   <summary><b>VS Code, Codex CLI, Gemini CLI</b></summary>
-
-   VS Code (or use the button above):
-
-   ```bash
-   code --add-mcp '{"name":"garmin","command":"uvx","args":["garmin-personal-mcp"]}'
-   ```
-
-   Codex CLI:
-
-   ```bash
-   codex mcp add garmin -- uvx garmin-personal-mcp
-   ```
-
-   Gemini CLI:
-
-   ```bash
-   gemini mcp add garmin uvx garmin-personal-mcp
-   ```
-
-   </details>
-
-3. Ask it something: *"how did I sleep last night?"*, *"is my HRV trending
-   down this month?"*, *"compare my last three long runs"*.
-
-Requires [uv](https://docs.astral.sh/uv/). Any MCP client that speaks stdio or
-streamable HTTP works, not just Claude.
-
-> **Finding this useful?** A ⭐ on
-> [GitHub](https://github.com/Mason-Levyy/garmin-personal-mcp) helps other
-> Garmin users find it.
-
-## Authentication
-
-1. Sign in to Garmin Connect on the web and open
-   [Settings → Personal API](https://connect.garmin.com/app/settings/personalApiToken).
-2. Create a key and choose how long it lasts (30 days to a year). Garmin shows
-   it once.
-3. Run `garmin-personal-mcp auth` and paste it at the hidden prompt. The
-   server checks it with Garmin before saving it to
-   `~/.config/garmin/connect-personal-api-key` with owner-only permissions.
-
-Where there's no terminal to prompt in (a script, or a shell an agent runs),
-pipe the key in instead, e.g. `pbpaste | garmin-personal-mcp auth`.
-
-`garmin-personal-mcp auth --check` reports whether the saved key still works,
-without prompting. Garmin emails you about a week before a key expires: create
-a new one and run `auth` again. No restart is needed; the server reads the key
-on every call.
-
-Instead of the key file you can set `GARMIN_PERSONAL_API_KEY`, which takes
-precedence. The key file and bearer-token cache are the same ones Garmin's
-`gc-personal` CLI uses, so a key saved by either works for both.
-
-## Docker Compose
-
-Run the server as a background HTTP service using the prebuilt image. Save
-this as `compose.yaml`:
+The server disables Uvicorn access logging and replaces the secret path with `/mcp` before passing requests to the MCP SDK. This cannot control logs outside the application. **Before routing traffic, disable Traefik access logs for every router that can reach this service**, including fallback routers and error routes. For a Traefik version that supports per-router observability, apply this to the actual router created by Dokploy (replace `YOUR-ROUTER` with its exact name):
 
 ```yaml
-services:
-  garmin:
-    image: ghcr.io/mason-levyy/garmin-personal-mcp:latest
-    command: ["--http", "--host", "0.0.0.0"]
-    environment:
-      - GARMIN_PERSONAL_API_KEY
-      - TZ
-    ports:
-      - "127.0.0.1:8491:8491"
-    volumes:
-      - garmin-config:/home/garmin/.config/garmin
-      - ./downloads:/home/garmin/Downloads/garmin
-    restart: unless-stopped
-
-volumes:
-  garmin-config:
+labels:
+  - "traefik.http.routers.YOUR-ROUTER.observability.accesslogs=false"
 ```
 
-`latest` is the newest release, the same version PyPI serves. To stay on one
-version, use a version tag such as `:0.2.0` instead.
+See [Traefik per-router observability](https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/observability/). Dokploy may generate its own router or use a Traefik version without this option: verify the effective configuration and disable access logging globally if necessary. Do not put the token into router rules, labels or proxy configuration. Also disable or redact URL paths in tracing, error monitoring, CDN/WAF and any upstream proxies. MCP clients, browser history and client-side HTTP logs may record the full URL; configure them accordingly. Test with a disposable token and inspect all relevant logs before using real data. Treat any recorded URL as compromised and rotate the token.
 
-From the directory containing `compose.yaml`, create the downloads folder and
-pull the image:
+## Verification
 
-```bash
-mkdir -p downloads
-docker compose pull
-```
-
-Activity files from `garmin_download_activity` land in `./downloads`. The tool
-reports the path inside the container (`/home/garmin/Downloads/garmin/...`),
-which is the same file. The container runs as uid 1000, so on Linux, if your
-uid isn't 1000, run `sudo chown 1000 downloads`.
-
-Don't mount an existing `~/.config/garmin` from the host into the container.
-The key file there is readable only by its owner, so the container can't read
-it unless your uid is 1000. Use one of the options below instead.
-
-The container paths above and uid 1000 stay the same across releases.
-
-The container runs on UTC unless you set `TZ`, and tools that default to
-today use the container's date. In the evening west of UTC that's already
-tomorrow, and in the morning east of it, still yesterday. Add your time zone
-to `.env` (or your shell) so "today" matches your day:
-
-```dotenv
-TZ=America/Los_Angeles
-```
-
-### Authentication
-
-Choose **one** of these authentication options:
-
-#### 1. Add your API key to a `.env` file
-
-Create `.env` next to `compose.yaml` and add your Personal API key:
-
-```dotenv
-GARMIN_PERSONAL_API_KEY='your-personal-api-key'
-```
-
-Compose loads this file automatically. You do not need to run `auth`.
-
-#### 2. Use the interactive `auth` command
-
-Leave `GARMIN_PERSONAL_API_KEY` unset in your shell and `.env`, then run:
-
-```bash
-docker compose run --rm garmin auth
-```
-
-Paste your Personal API key at the prompt. It is saved for subsequent starts.
-
-### Start the server
-
-```bash
-docker compose up -d
-```
-
-In your MCP client, add a **Streamable HTTP** server with the URL
-`http://127.0.0.1:8491/mcp`.
-
-The server only accepts requests addressed to `127.0.0.1` or `localhost`, and
-it has no authentication. To reach it from another machine, keep the port on
-`127.0.0.1`, put an authenticating proxy or tailnet in front (see
-[Remote / HTTP mode](#remote--http-mode)), and add the hostname clients use to
-`command`:
-
-```yaml
-    command: ["--http", "--host", "0.0.0.0", "--allowed-host", "garmin.example.ts.net"]
-```
-
-Without `--allowed-host`, requests to any other hostname are rejected.
-
-### Build from source
-
-Clone the repository and use [compose.yaml](compose.yaml) in its root, which
-builds the image from source. From the repository directory, run:
-
-```bash
-docker compose build
-```
-
-Then follow the authentication and startup steps above. After updating the
-source, rebuild and restart with:
-
-```bash
-docker compose up --build -d
-```
-
-## Tools
-
-All tools take dates as `YYYY-MM-DD`. Range tools default to the 7 days ending
-today. Tools that return a list wrap it as `{"results": [...]}`.
-
-| Tool | What it returns |
-| --- | --- |
-| `garmin_get_day` | One day at a glance: summary, sleep, HRV, Body Battery, stress, and activities |
-| `garmin_get_daily_summary` | Every all-day wellness total for one date |
-| `garmin_get_daily_summaries` | Daily summaries across a range (trends over weeks or months) |
-| `garmin_get_steps` | Daily steps, distance, and goal |
-| `garmin_get_stress` | Daily stress level and time in each stress band |
-| `garmin_get_hydration` | Daily intake, goal, and sweat loss |
-| `garmin_get_body_battery` | Daily charge/drain and the events behind it; `chunks` for intraday lows/highs |
-| `garmin_get_heart_rate` | Resting/min/max HR, 7-day resting average, abnormal HR alerts; samples on request |
-| `garmin_get_spo2` | Pulse ox averages, hourly averages, acclimation; readings on request |
-| `garmin_get_wellness_activities` | Wellness activities with summary values and time in zones |
-| `garmin_get_sleep` | One night in full: score, stages, timings, overnight vitals |
-| `garmin_get_sleep_summaries` | Nightly sleep records across a range |
-| `garmin_get_hrv` | One night of HRV with every reading |
-| `garmin_get_hrv_summaries` | Nightly HRV, weekly average, baseline, and status across a range |
-| `garmin_get_weight` | Daily weight summaries, range average, and adjacent weigh-ins; every weigh-in with `include_all` |
-| `garmin_get_weight_goals` | Weight goals in effect and their target ranges |
-| `garmin_get_food_log` | Garmin Connect nutrition log: foods, nutrients, goals, meals |
-| `garmin_search_activities` | Activities with every filter Garmin supports (type, dates, distance, power, area, dives, ...) |
-| `garmin_get_activity_types` | Every activity type and subtype key, for the search filters |
-| `garmin_get_activity` | One activity in full, with splits |
-| `garmin_get_activity_workouts` | The structured workout followed during an activity |
-| `garmin_download_activity` | Save an activity's original file (ZIP with the .fit) on the server's machine |
-| `garmin_get_profile` | Units, formats, time zone, and training-day preferences |
-| `garmin_get_heart_rate_zones` | Zone floors per sport and the HRs they're based on |
-| `garmin_get_vo2_max` | Daily VO2 Max across a range, optionally for chosen sports |
-| `garmin_get_fitness_age` | Fitness age, achievable fitness age, and its components |
-| `garmin_get_menstrual_cycle` | Cycle phase, day, fertile window, and predictions |
-| `garmin_get_menstrual_day` | One day's logged symptoms, flow, and cycle detail |
-
-Weights are in grams, distances in meters, and durations in seconds, as Garmin
-returns them.
-
-## Remote / HTTP mode
-
-The default transport is stdio. For network clients:
-
-```bash
-garmin-personal-mcp --http --host 127.0.0.1 --port 8491
-```
-
-This serves streamable HTTP at `/mcp`. **There is no built-in authentication.
-Never expose it to the internet.** Bind to localhost and front it with
-something that authenticates for you: a VPN or tailnet (e.g. `tailscale
-serve`), an authenticating reverse proxy, or an OAuth-aware MCP gateway. Behind
-a proxy, pass `--allowed-host <proxy hostname>` (repeatable) so the
-DNS-rebinding check accepts its Host header.
-
-## Configuration
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `GARMIN_PERSONAL_API_KEY` | Personal API key; overrides the saved key file | – |
-| `GARMIN_MCP_DOWNLOAD_DIR` | Where `garmin_download_activity` saves files; the tool can't write outside it | `~/Downloads/garmin` (platform downloads dir) |
-
-## Troubleshooting
-
-- **"Garmin rejected the Personal API key"**: the key expired or was deleted.
-  Create a new one and run `garmin-personal-mcp auth`.
-- **"No usable Garmin Personal API key was found"**: run `garmin-personal-mcp auth`, or
-  set `GARMIN_PERSONAL_API_KEY` in the client config.
-- **`{"no_data": ...}`**: Garmin has nothing for that date yet (today's HRV
-  before you've slept, for example), or your device doesn't record that
-  metric.
-- **HTTP 400 on a long range**: an endpoint without a documented limit
-  rejected the range. Ask for a shorter one.
-
-## FAQ
-
-**Is this the official Garmin API?** Yes. It uses Garmin's Personal API, which
-anyone with a Garmin Connect account can enable without applying, through
-Garmin's Apache-licensed Python client. The project itself is independent.
-
-**Can it change my Garmin data?** No. The Personal API is read-only. The one
-tool that writes anything, `garmin_download_activity`, saves a file on your
-own machine.
-
-**Which MCP clients does it work with?** Any client that runs a stdio or
-streamable HTTP server, including Claude Desktop, Claude Code, Cursor,
-Windsurf, Cline, and VS Code. AI coding agents can follow
-[llms-install.md](https://github.com/Mason-Levyy/garmin-personal-mcp/blob/main/llms-install.md).
-
-**Where does my data go?** The server talks only to Garmin. Your key and
-bearer token stay in `~/.config/garmin/`. Tool results go to whichever MCP
-client and model you connect it to.
-
-**Can I use it for other people's accounts?** No. Garmin's Personal API is for
-your own data. Apps serving other users need Garmin's business developer
-program.
-
-## How it works
-
-- `garmin-personal-mcp auth` saves the key; each call exchanges it for a
-  bearer token through Garmin's `PersonalApiAuthenticator`, which caches the
-  token until an hour before it expires. A token rejected early gets one
-  retry with a fresh exchange.
-- Each tool maps to one endpoint on `personal.connectapi.garmin.com`
-  (`garmin_get_day` combines several). Ranges longer than an endpoint's
-  documented maximum are fetched in consecutive windows and concatenated.
-- Bulky per-minute sample arrays are dropped by default to keep responses
-  readable for a model; `include_samples` or `chunks` bring them back.
-
-## Development
-
-```bash
-git clone https://github.com/Mason-Levyy/garmin-personal-mcp
-cd garmin-personal-mcp
-uv sync
-uv run pytest
-```
-
-Tests run against synthetic fixtures; no account needed. Lint and formatting
-are enforced with `ruff` (`uv run ruff check .`, `uv run ruff format .`).
-
-## Contributing
-
-Issues and pull requests are welcome, especially when Garmin adds endpoints to
-the Personal API. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, style, and
-the PR checklist, and [SECURITY.md](SECURITY.md) for how to report
-vulnerabilities privately. Release history is in [CHANGELOG.md](CHANGELOG.md).
-
-## Support the project
-
-If this server saves you time, please
-[star the repo](https://github.com/Mason-Levyy/garmin-personal-mcp). Stars are
-how other Garmin users find it in GitHub search and MCP directories. Bug
-reports and endpoint requests are just as welcome in
-[issues](https://github.com/Mason-Levyy/garmin-personal-mcp/issues).
-
-## License
-
-[MIT](LICENSE). Garmin and Garmin Connect are trademarks of Garmin Ltd. or its
-subsidiaries; this project is not affiliated with or endorsed by Garmin.
+Run `uv run --locked pytest` and `uv run --locked ruff check .`. Refresh the lock deliberately, audit the resulting full dependency graph and rebuild/test the image after updates. See `SECURITY.md` for vulnerability reporting.

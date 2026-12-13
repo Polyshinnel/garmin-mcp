@@ -1,5 +1,6 @@
 import argparse
 import logging
+import os
 import sys
 
 from mcp.server.transport_security import TransportSecuritySettings
@@ -77,11 +78,21 @@ def main() -> None:
     if not args.http:
         mcp.run()
         return
-    mcp.run(
-        transport="streamable-http",
+    from .http_auth import SecretPath, validate_token
+
+    try:
+        token = validate_token(os.environ.get("MCP_ACCESS_TOKEN"))
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    import uvicorn
+
+    app = mcp.streamable_http_app(
         host=args.host,
-        port=args.port,
         transport_security=transport_security(args.allowed_host),
+    )
+    uvicorn.run(
+        SecretPath(app, token), host=args.host, port=args.port, access_log=False
     )
 
 

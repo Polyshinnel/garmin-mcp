@@ -29,16 +29,11 @@ def test_stdio_lists_tools_and_returns_input_errors():
         )
         async with Client(params) as client:
             tools = (await client.list_tools()).tools
-            assert len(tools) == 28
+            assert len(tools) == 25
             for tool in tools:
                 annotations = tool.annotations
                 assert annotations.open_world_hint is True
-                if tool.name == "garmin_download_activity":
-                    assert annotations.read_only_hint is False
-                    assert annotations.destructive_hint is False
-                    assert annotations.idempotent_hint is True
-                else:
-                    assert annotations.read_only_hint is True
+                assert annotations.read_only_hint is True
 
             result = await client.call_tool(
                 "garmin_get_steps", {"start": "2026-01-02", "end": "2026-01-01"}
@@ -97,24 +92,13 @@ def test_client_receives_data_and_expected_errors(monkeypatch, tmp_path):
             assert not result.is_error
             assert json.loads(result.content[0].text) == server.NO_DATA
 
-            result = await client.call_tool(
-                "garmin_download_activity", {"activity_id": 1, "directory": ".."}
-            )
-            assert result.is_error
-            assert "directory must be inside" in result.content[0].text
-            assert "GARMIN_MCP_DOWNLOAD_DIR" in result.content[0].text
-
-            result = await client.call_tool("garmin_search_activities", {"north": 1})
-            assert result.is_error
-            assert "all four" in result.content[0].text
-
             def rejected_key(op):
                 raise garmin_client.ApiKeyError(garmin_client.RECONNECT_HINT)
 
             monkeypatch.setattr(garmin_client, "call", rejected_key)
             result = await client.call_tool("garmin_get_profile", {})
             assert result.is_error
-            assert garmin_client.RECONNECT_HINT in result.content[0].text
+            assert "authentication failed" in result.content[0].text
 
             def unexpected_error(op):
                 raise RuntimeError("private diagnostic")
@@ -143,16 +127,16 @@ def test_client_sees_why_garmin_requests_failed(monkeypatch):
         )
 
     cases = [
-        (http_error(429, "rate limited"), ["returned HTTP 429: rate limited", "wait"]),
-        (http_error(503, ""), ["returned HTTP 503", "try again later"]),
-        (http_error(404, "not found"), ["returned HTTP 404: not found"]),
+        (http_error(429, "rate limited"), ["wait"]),
+        (http_error(503, ""), ["try again later"]),
+        (http_error(404, "not found"), ["Garmin request failed"]),
         (
             requests.ConnectionError("connection refused"),
             ["Couldn't reach Garmin (ConnectionError)", "internet connection"],
         ),
         (
             PermissionError(13, "Permission denied", "/downloads/activity-1.zip"),
-            ["Couldn't save /downloads/activity-1.zip: Permission denied"],
+            ["A local operation failed"],
         ),
     ]
 
@@ -168,23 +152,3 @@ def test_client_sees_why_garmin_requests_failed(monkeypatch):
                 assert "Personal API key" not in text
 
     asyncio.run(exercise())
-
-
-def test_download_that_is_not_a_zip_tells_the_client_why(monkeypatch, tmp_path):
-    fake = FakeClient()
-    fake.downloads[123] = b"<html>maintenance</html>"
-    monkeypatch.setattr(garmin_client, "call", lambda op: op(fake))
-    monkeypatch.setenv("GARMIN_MCP_DOWNLOAD_DIR", str(tmp_path))
-
-    async def exercise():
-        async with Client(server.mcp) as client:
-            return await client.call_tool(
-                "garmin_download_activity", {"activity_id": 123}
-            )
-
-    result = asyncio.run(exercise())
-    assert result.is_error
-    assert "wasn't a ZIP file (24 bytes), so nothing was saved" in (
-        result.content[0].text
-    )
-    assert not (tmp_path / "activity-123.zip").exists()

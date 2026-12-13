@@ -1,10 +1,5 @@
 import datetime
-import io
-import zipfile
 from dataclasses import dataclass
-from pathlib import Path
-
-from garmin_personal_api import GarminPersonalApiError
 
 from .garmin_api import query
 
@@ -127,19 +122,3 @@ def get_activity(client, activity_id: int) -> dict | None:
 
 def get_activity_workouts(client, activity_id: int) -> list | None:
     return client.get(f"/activity-service/activity/{activity_id}/workouts")
-
-
-def download_activity(client, activity_id: int, directory: Path) -> dict:
-    content = client.download_activity(activity_id)
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            files = archive.namelist()
-    except zipfile.BadZipFile as exc:
-        raise GarminPersonalApiError(
-            f"Garmin's response for activity {activity_id} wasn't a ZIP file "
-            f"({len(content)} bytes), so nothing was saved. Try again later."
-        ) from exc
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"activity-{activity_id}.zip"
-    path.write_bytes(content)
-    return {"path": str(path), "bytes": len(content), "files": files}

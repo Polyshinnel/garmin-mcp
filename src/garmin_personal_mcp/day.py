@@ -36,5 +36,5 @@ def get_day(client, day: datetime.date) -> dict:
         except HttpError as exc:
             if exc.status_code == UNAUTHORIZED:
                 raise
-            record[name] = {"error": str(exc)}
+            record[name] = {"error": "Garmin request failed."}
     return record

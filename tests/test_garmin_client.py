@@ -31,7 +31,7 @@ class FakeAuthenticator:
 
 
 class TokenClient:
-    def __init__(self, access_token):
+    def __init__(self, access_token, *, session=None):
         self.access_token = access_token
 
     def __enter__(self):
@@ -44,7 +44,9 @@ class TokenClient:
 @pytest.fixture
 def authenticator(monkeypatch):
     fake = FakeAuthenticator()
-    monkeypatch.setattr(garmin_client, "PersonalApiAuthenticator", lambda: fake)
+    monkeypatch.setattr(
+        garmin_client, "PersonalApiAuthenticator", lambda **kwargs: fake
+    )
     monkeypatch.setattr(garmin_client, "GarminPersonalApiClient", TokenClient)
     monkeypatch.setenv("GARMIN_PERSONAL_API_KEY", "the-key")
     return fake
@@ -102,5 +104,5 @@ def test_missing_key_explains_how_to_fix(authenticator, monkeypatch):
 
 def test_unusable_token_explains_how_to_fix(authenticator):
     authenticator.failure = GarminPersonalApiError("not a JWT")
-    with pytest.raises(garmin_client.ApiKeyError, match="not a JWT"):
+    with pytest.raises(garmin_client.ApiKeyError, match="authentication failed"):
         garmin_client.call(lambda c: None)

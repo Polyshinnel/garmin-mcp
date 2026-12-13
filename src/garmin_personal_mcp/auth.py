@@ -10,8 +10,13 @@ from . import config, garmin_client, profile
 
 def save_key(key: str) -> Path:
     path = config.key_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    os.fchmod(descriptor, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as key_file:
         key_file.write(key + "\n")
     path.chmod(0o600)
@@ -45,8 +50,8 @@ def run_auth_flow() -> int:
         return 1
     try:
         verify(key)
-    except (GarminPersonalApiError, garmin_client.ApiKeyError) as exc:
-        print(f"Garmin didn't accept that key, so it wasn't saved: {exc}")
+    except (GarminPersonalApiError, garmin_client.ApiKeyError):
+        print("Garmin didn't accept that key, so it wasn't saved.")
         return 1
     # requests' connection errors and timeouts subclass OSError, and Garmin's
     # client lets them through unwrapped.
@@ -69,8 +74,8 @@ def run_auth_flow() -> int:
 def run_check() -> int:
     try:
         verify()
-    except (GarminPersonalApiError, garmin_client.ApiKeyError) as exc:
-        print(f"Not connected: {exc}")
+    except (GarminPersonalApiError, garmin_client.ApiKeyError):
+        print("Not connected: Garmin authentication failed.")
         return 1
     except OSError as exc:
         print(

@@ -34,12 +34,6 @@
           "isRequired": false,
           "isSecret": true,
           "format": "string"
-        },
-        {
-          "name": "GARMIN_MCP_DOWNLOAD_DIR",
-          "description": "Where garmin_download_activity saves activity files",
-          "isRequired": false,
-          "format": "string"
         }
       ]
     },
